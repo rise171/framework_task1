@@ -1,0 +1,22 @@
+# Visual Studio
+.vs/
+.vs/config/
+.vs/*.vsidx
+*.vsidx
+
+# Common Visual Studio files
+[Oo]bj/
+[Bb]in/
+Debug/
+Release/
+*.user
+*.suo
+*.userprefs
+
+# Build results
+[Dd]ebug/
+[Rr]elease/
+x64/
+x86/
+[Bb]in/
+[Oo]bj/
