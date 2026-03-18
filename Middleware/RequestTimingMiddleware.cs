@@ -1,39 +1,35 @@
 ﻿using System.Diagnostics;
+using System.Threading.Tasks;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging;
 
-namespace task1.Middleware;
-
-public class RequestTimingMiddleware
+namespace task1.Middleware
 {
-    private readonly RequestDelegate _next;
-    private readonly ILogger<RequestTimingMiddleware> _logger;
-
-    public RequestTimingMiddleware(RequestDelegate next, ILogger<RequestTimingMiddleware> _logger)
+    public class RequestTimingMiddleware
     {
-        _next = next;
-        this._logger = _logger;
-    }
+        private readonly RequestDelegate _next;
+        private readonly ILogger<RequestTimingMiddleware> _logger;
 
-    public async Task InvokeAsync(HttpContext context)
-    {
-        var stopwatch = Stopwatch.StartNew();
-        var requestId = context.Items["RequestId"]?.ToString() ?? context.TraceIdentifier;
-
-        try
+        public RequestTimingMiddleware(RequestDelegate next, ILogger<RequestTimingMiddleware> logger)
         {
-            await _next(context);
+            _next = next;
+            _logger = logger;
         }
-        finally
+
+        public async Task Invoke(HttpContext context)
         {
-            stopwatch.Stop();
-            var elapsedMs = stopwatch.ElapsedMilliseconds;
+            var sw = Stopwatch.StartNew();
+            await _next(context);
+            sw.Stop();
 
-            context.Items["RequestDuration"] = elapsedMs;
+            var elapsed = sw.ElapsedMilliseconds;
+            var requestId = context.Items["RequestId"]?.ToString() ?? string.Empty;
 
-            _logger.LogInformation("Request {RequestId} took {ElapsedMs}ms",
-                requestId, elapsedMs);
+            // Добавим заголовок в ответ
+            context.Response.Headers["X-Elapsed-Ms"] = elapsed.ToString();
 
-            // Добавляем заголовок с временем выполнения для отладки
-            context.Response.Headers["X-Request-Duration-Ms"] = elapsedMs.ToString();
+            _logger.LogInformation("[{RequestId}] Execution time: {Elapsed} ms for {Method} {Path}",
+                requestId, elapsed, context.Request.Method, context.Request.Path);
         }
     }
 }

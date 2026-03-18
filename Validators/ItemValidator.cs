@@ -1,8 +1,8 @@
 ﻿using task1.Models;
 
-namespace Task1Framework.Validators;
+namespace task1.Validators;
 
-public static class ItemValidator
+public class ItemValidator
 {
     public static (bool IsValid, string ErrorMessage) Validate(Item item)
     {
@@ -41,6 +41,8 @@ public static class ItemValidator
             return (false, "Цена не может превышать 1,000,000");
         }
 
+
         return (true, string.Empty);
     }
 }
+

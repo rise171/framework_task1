@@ -1,116 +1,66 @@
 ﻿using Microsoft.AspNetCore.Mvc;
 using task1.Models;
 using task1.Services;
-using Task1Framework.Validators;
+using task1.Validators;
 
-namespace Task1Framework.Controllers;
+namespace task1.Controllers;
 
 [ApiController]
-[Route("api/[controller]")]
+[Route("api/items")]
 public class ItemsController : ControllerBase
 {
-    private readonly ItemRepository _repository;
-    private readonly ILogger<ItemsController> _logger;
+    private readonly IItemRepository _repo;
 
-    public ItemsController(ItemRepository repository, ILogger<ItemsController> logger)
+    public ItemsController(IItemRepository repo)
     {
-        _repository = repository;
-        _logger = logger;
+        _repo = repo;
     }
 
     [HttpGet]
-    public async Task<ActionResult<IEnumerable<Item>>> GetItems(
-        [FromQuery] string? sortBy = null,
-        [FromQuery] string? author = null)
+    public IActionResult GetAll([FromQuery] string? author, [FromQuery] string? title, [FromQuery] string? sort)
     {
-        var items = await _repository.GetAllAsync();
+        var items = _repo.GetAll();
 
-        // Фильтрация по автору
+        // Фильтрация
         if (!string.IsNullOrWhiteSpace(author))
-        {
-            items = items.Where(i => i.Author.Contains(author, StringComparison.OrdinalIgnoreCase));
-        }
+            items = items.Where(i => i.Author.Contains(author, StringComparison.OrdinalIgnoreCase)).ToList();
+
+        if (!string.IsNullOrWhiteSpace(title))
+            items = items.Where(i => i.Title.Contains(title, StringComparison.OrdinalIgnoreCase)).ToList();
 
         // Сортировка
-        if (!string.IsNullOrWhiteSpace(sortBy))
+        items = sort?.ToLower() switch
         {
-            items = sortBy.ToLower() switch
-            {
-                "title" => items.OrderBy(i => i.Title),
-                "author" => items.OrderBy(i => i.Author),
-                "year" => items.OrderBy(i => i.Year),
-                "price" => items.OrderBy(i => i.Price),
-                _ => items
-            };
-        }
+            "price_asc" => items.OrderBy(i => i.Price).ToList(),
+            "price_desc" => items.OrderByDescending(i => i.Price).ToList(),
+            "year_asc" => items.OrderBy(i => i.Year).ToList(),
+            "year_desc" => items.OrderByDescending(i => i.Year).ToList(),
+            _ => items
+        };
 
         return Ok(items);
     }
 
     [HttpGet("{id}")]
-    public async Task<ActionResult<Item>> GetItem(int id)
+    public IActionResult GetById(int id)
     {
-        var item = await _repository.GetByIdAsync(id);
+        var item = _repo.GetById(id);
 
         if (item == null)
-        {
-            throw new KeyNotFoundException($"Элемент с ID {id} не найден");
-        }
+            throw new Exception("Item not found");
 
         return Ok(item);
     }
 
     [HttpPost]
-    public async Task<ActionResult<Item>> CreateItem(Item item)
+    [RequestSizeLimit(1024 * 1024)] // максимум 1 МБ
+    public IActionResult Create(Item item)
     {
-        // Валидация
         var (isValid, errorMessage) = ItemValidator.Validate(item);
         if (!isValid)
-        {
-            throw new ArgumentException(errorMessage);
-        }
+            return BadRequest(new { error = errorMessage });
 
-        var createdItem = await _repository.CreateAsync(item);
-
-        _logger.LogInformation("Created new item with ID {ItemId}", createdItem.Id);
-
-        return CreatedAtAction(nameof(GetItem), new { id = createdItem.Id }, createdItem);
-    }
-
-    [HttpPut("{id}")]
-    public async Task<IActionResult> UpdateItem(int id, Item item)
-    {
-        if (id != item.Id)
-        {
-            return BadRequest("ID в URL не совпадает с ID элемента");
-        }
-
-        var (isValid, errorMessage) = ItemValidator.Validate(item);
-        if (!isValid)
-        {
-            throw new ArgumentException(errorMessage);
-        }
-
-        var updated = await _repository.UpdateAsync(item);
-
-        if (!updated)
-        {
-            throw new KeyNotFoundException($"Элемент с ID {id} не найден");
-        }
-
-        return NoContent();
-    }
-
-    [HttpDelete("{id}")]
-    public async Task<IActionResult> DeleteItem(int id)
-    {
-        var deleted = await _repository.DeleteAsync(id);
-
-        if (!deleted)
-        {
-            throw new KeyNotFoundException($"Элемент с ID {id} не найден");
-        }
-
-        return NoContent();
+        var created = _repo.Add(item);
+        return Ok(created);
     }
 }

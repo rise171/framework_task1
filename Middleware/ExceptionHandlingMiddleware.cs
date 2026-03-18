@@ -1,68 +1,52 @@
-﻿using System.Text.Json;
+﻿using System;
+using System.Text.Json;
+using System.Threading.Tasks;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging;
 using task1.Models;
 
-namespace task1.Middleware;
-
-public class ExceptionHandlingMiddleware
+namespace task1.Middleware
 {
-    private readonly RequestDelegate _next;
-    private readonly ILogger<ExceptionHandlingMiddleware> _logger;
-
-    public ExceptionHandlingMiddleware(RequestDelegate next, ILogger<ExceptionHandlingMiddleware> logger)
+    public class ExceptionHandlingMiddleware
     {
-        _next = next;
-        _logger = logger;
-    }
+        private readonly RequestDelegate _next;
+        private readonly ILogger<ExceptionHandlingMiddleware> _logger;
 
-    public async Task InvokeAsync(HttpContext context)
-    {
-        try
+        public ExceptionHandlingMiddleware(RequestDelegate next, ILogger<ExceptionHandlingMiddleware> logger)
         {
-            await _next(context);
+            _next = next;
+            _logger = logger;
         }
-        catch (Exception ex)
+
+        public async Task Invoke(HttpContext context)
         {
-            await HandleExceptionAsync(context, ex);
+            try
+            {
+                await _next(context);
+            }
+            catch (Exception ex)
+            {
+                // Логируем и формируем единый ответ
+                var requestId = context.Items["RequestId"]?.ToString() ?? string.Empty;
+                _logger.LogError(ex, "[{RequestId}] Unhandled exception", requestId);
+
+                var error = new ErrorResponse
+                {
+                    StatusCode = 400,
+                    Message = ex.Message,
+                    RequestId = requestId,
+                    Timestamp = DateTime.UtcNow,
+                    Details = ex.InnerException?.Message ?? ex.ToString()
+                };
+
+                context.Response.StatusCode = error.StatusCode;
+                context.Response.ContentType = "application/json";
+
+                var options = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+                var payload = JsonSerializer.Serialize(error, options);
+
+                await context.Response.WriteAsync(payload);
+            }
         }
-    }
-
-    private async Task HandleExceptionAsync(HttpContext context, Exception exception)
-    {
-        var requestId = context.Items["RequestId"]?.ToString() ?? context.TraceIdentifier;
-
-        _logger.LogError(exception, "Error processing request {RequestId}", requestId);
-
-        var response = context.Response;
-        response.ContentType = "application/json";
-
-        var errorResponse = new ErrorResponse
-        {
-            RequestId = requestId,
-            Timestamp = DateTime.UtcNow,
-            StatusCode = exception switch
-            {
-                KeyNotFoundException => StatusCodes.Status404NotFound,
-                ArgumentException => StatusCodes.Status400BadRequest,
-                UnauthorizedAccessException => StatusCodes.Status401Unauthorized,
-                _ => StatusCodes.Status500InternalServerError
-            },
-            Message = exception switch
-            {
-                KeyNotFoundException => "Запрашиваемый ресурс не найден",
-                ArgumentException => "Некорректные данные запроса",
-                UnauthorizedAccessException => "Доступ запрещен",
-                _ => "Внутренняя ошибка сервера"
-            },
-            Details = exception.Message
-        };
-
-        response.StatusCode = errorResponse.StatusCode;
-
-        var jsonResponse = JsonSerializer.Serialize(errorResponse, new JsonSerializerOptions
-        {
-            PropertyNamingPolicy = JsonNamingPolicy.CamelCase
-        });
-
-        await response.WriteAsync(jsonResponse);
     }
 }
